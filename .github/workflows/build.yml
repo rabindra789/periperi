@@ -1,5 +1,5 @@
-name: Verify VSIX
-on: [push, pull_request, workflow_dispatch]
+﻿name: Verify VSIX
+on: [push, pull_request, workflow_dispatch, workflow_call]
 permissions:
   contents: read
 jobs:

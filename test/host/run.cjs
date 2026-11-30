@@ -20,7 +20,9 @@ async function smoke() {
   assert.ok(hasMD5(), 'workspace diagnostic missing')
   await command('ecdat.scanArtifact', sample)
   await command('ecdat.showReport')
-  assert.ok(vscode.window.tabGroups.all.some(group => group.tabs.some(tab => tab.label === 'Periperi Report')))
+  const reportOpen = () => vscode.window.tabGroups.all.some(group => group.tabs.some(tab => tab.label === 'Periperi Report'))
+  for (let i = 0; i < 40 && !reportOpen(); i++) await pause(100)
+  assert.ok(reportOpen(), 'Report tab did not open')
   const target = path.join(root.fsPath, 'periperi-cbom.json')
   const exporting = command('ecdat.exportCbom')
   for (let i = 0; i < 20 && !fs.existsSync(target); ++i) {

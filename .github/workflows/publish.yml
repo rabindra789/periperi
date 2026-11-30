@@ -1,0 +1,38 @@
+﻿name: Publish verified extension
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  verify:
+    uses: ./.github/workflows/build.yml
+  publish:
+    needs: verify
+    environment: production
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: periperi-vsix
+          path: verified
+      - name: Publish the tested VSIX using Marketplace trusted publishing
+        run: |
+          version=$(node -p "require('./package.json').version")
+          test "$GITHUB_REF_NAME" = "v$version"
+          cd verified
+          sha256sum "periperi-$version.vsix" > SHA256SUMS
+          npm exec --yes --package=@vscode/vsce@4.0.2 -- vsce publish --oidc --packagePath "periperi-$version.vsix"
+      - name: Release the same package on GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" verified/*.vsix verified/SHA256SUMS --verify-tag --title "Periperi $GITHUB_REF_NAME" --notes-file RELEASE_0.4.2.md
+

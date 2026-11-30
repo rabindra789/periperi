@@ -31,6 +31,11 @@ with tempfile.TemporaryDirectory(prefix='periperi-smoke-', ignore_cleanup_errors
     binary = os.environ.get('CODE_BINARY')
     if not binary and sys.platform == 'win32':
         binary = str(Path(cli).resolve().parents[1] / 'Code.exe')
+    if binary and sys.platform == 'darwin' and not Path(binary).exists():
+        executables = [f for f in Path(binary).parent.iterdir() if f.is_file() and os.access(f, os.X_OK)]
+        if len(executables) != 1:
+            sys.exit(f'Cannot select VS Code app executable from {executables}')
+        binary = str(executables[0])
     host = [binary or cli, *base[1:]]
     host_run = subprocess.run(host + ['--no-sandbox', '--disable-gpu', '--disable-workspace-trust',
         '--extensionDevelopmentPath=' + str(root / 'test/host'),

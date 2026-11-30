@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import shutil
 import os
 import tarfile
@@ -203,16 +204,31 @@ def scan_project(
             _emit_progress(callback, "scanning", files_scanned + files_skipped, total, "Scanning project files")
             continue
         relative = str(path.relative_to(root))
-        artifact_findings = inspect_crypto_artifact(path, relative, data, options)
-        findings.extend(artifact_findings)
-        if is_binary or b"\x00" in data[:8192]:
-            findings.extend(inspect_binary(relative, data, options))
-        elif not artifact_findings:
-            text = data.decode("utf-8", errors="ignore")
-            findings.extend(detect_file(
-                path, relative, text, options.sensitivity,
-                options.migration_complexity, options.threat_timeline,
-            ))
+        # A structured parser may stop at the first PEM object. Inspect mixed
+        # bundles one object at a time, retaining the line of each finding.
+        boundaries = list(re.finditer(rb"(?m)^-----BEGIN [A-Z0-9 ]+-----", data))
+        if len(boundaries) > 1 and (path.suffix.lower() in CERTIFICATE_SUFFIXES | KEY_SUFFIXES):
+            for index, boundary in enumerate(boundaries):
+                end = boundaries[index + 1].start() if index + 1 < len(boundaries) else len(data)
+                block = data[boundary.start():end]
+                parsed = inspect_crypto_artifact(path, relative, block, options)
+                if not parsed:
+                    parsed = detect_file(path, relative, block.decode("utf-8", "replace"),
+                                         options.sensitivity, options.migration_complexity, options.threat_timeline)
+                for finding in parsed:
+                    finding["line"] = max(1, finding["line"]) + data.count(b"\n", 0, boundary.start())
+                findings.extend(parsed)
+        else:
+            artifact_findings = inspect_crypto_artifact(path, relative, data, options)
+            findings.extend(artifact_findings)
+            if is_binary or b"\x00" in data[:8192]:
+                findings.extend(inspect_binary(relative, data, options))
+            elif not artifact_findings:
+                text = data.decode("utf-8", errors="ignore")
+                findings.extend(detect_file(
+                    path, relative, text, options.sensitivity,
+                    options.migration_complexity, options.threat_timeline,
+                ))
         if is_manifest(path) and dependency_findings < MAX_TOTAL_DEPENDENCIES:
             manifest_findings = _dependency_findings(
                 path, relative, options, MAX_TOTAL_DEPENDENCIES - dependency_findings,

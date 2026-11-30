@@ -31,6 +31,12 @@ class ReleaseTests(unittest.TestCase):
                 self.assertEqual(len(keys), 2)
                 self.assertEqual(sum(f['risk'] == 'critical' for f in keys), 2 if text == valid + valid else 1)
                 self.assertNotIn(valid.splitlines()[1], json.dumps(result))
+                bundle = root / 'bundle.pem'
+                bundle.write_text(text)
+                artifact = regression._run({'mode': 'artifact', 'path': str(bundle)})
+                keys = [f for f in artifact['findings'] if f['name'] == 'Private key detected']
+                self.assertEqual(len(keys), 2)
+                self.assertEqual(sum(f['risk'] == 'critical' for f in keys), 2 if text == valid + valid else 1)
 
     def test_scans_own_engine_and_rule_filenames(self):
         with tempfile.TemporaryDirectory() as temporary:
