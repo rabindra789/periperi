@@ -26,10 +26,11 @@ jobs:
       - name: Publish the tested VSIX using Marketplace trusted publishing
         run: |
           version=$(node -p "require('./package.json').version")
+          vsce=$(node -p "require('./package-lock.json').packages['node_modules/@vscode/vsce'].version")
           test "$GITHUB_REF_NAME" = "v$version"
           cd verified
           sha256sum "periperi-$version.vsix" > SHA256SUMS
-          npm exec --yes --package=@vscode/vsce@4.0.2 -- vsce publish --oidc --packagePath "periperi-$version.vsix"
+          npm exec --yes "--package=@vscode/vsce@$vsce" -- vsce publish --oidc --packagePath "periperi-$version.vsix"
       - name: Release the same package on GitHub
         env:
           GH_TOKEN: ${{ github.token }}
