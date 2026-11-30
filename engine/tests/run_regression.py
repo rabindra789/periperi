@@ -237,15 +237,10 @@ def main() -> int:
             }
             for relative, (name, floor) in generated.items():
                 findings = by_file.get(relative, [])
-                if relative == GENERATED_PUBLIC_KEY:
-                    continue
                 match = [f for f in findings if f["name"] == name and _risk_at_least(f["risk"], floor)]
                 expected_total += 1
                 expected_found += int(bool(match))
                 if not match:
-                    failures += 1
-                blocking = [f for f in findings if f["risk"] in BLOCKING_RISKS]
-                if relative == GENERATED_PUBLIC_KEY and blocking:
                     failures += 1
                 print(f"  [{'PASS' if match else 'FAIL'}] {relative} need {name}>={floor}")
 
@@ -271,11 +266,8 @@ def main() -> int:
 
         tp = expected_found
         fp = len(benign_fp)
-        recall = tp / expected_total if expected_total else 0.0
-        precision = tp / (tp + fp) if (tp + fp) else 1.0
-        print("\nSYNTHETIC CORPUS (not a real-world accuracy claim)")
-        print(f"  expected={expected_total} found={tp} benign_high_or_critical={fp}")
-        print(f"  recall={recall:.2f} precision={precision:.2f}")
+        print("\nSYNTHETIC REGRESSION COUNTS")
+        print(f"  required_found={tp}/{expected_total} unexpected_benign_high_or_critical={fp}")
         print(f"\nresult: {'PASS' if failures == 0 else f'FAIL ({failures} fixture(s))'}")
         return 1 if failures else 0
 

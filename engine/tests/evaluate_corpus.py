@@ -46,6 +46,8 @@ def evaluate(corpus):
             raise RuntimeError("Engine returned an invalid response")
         if response.get("scan_complete") is not True:
             raise RuntimeError("Evaluation scan incomplete: " + str(response.get("warnings")))
+        if response.get("files_scanned") != len(corpus):
+            raise RuntimeError("Fixture count differs from files actually scanned")
         cases = {}
         for name, case in corpus.items():
             findings = [f for f in response["findings"] if f["file"].replace("\\", "/") == case["fixture_path"]]

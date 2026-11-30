@@ -128,6 +128,12 @@ class ReleaseTests(unittest.TestCase):
                     with self.assertRaises((RuntimeError, ValueError)):
                         regression._run({})
 
+    def test_skipped_fixture_fails_evaluation(self):
+        response = {'findings': [], 'scan_complete': True, 'files_scanned': len(CORPUS) - 1}
+        with patch('evaluate_corpus._run', return_value=response):
+            with self.assertRaisesRegex(RuntimeError, 'Fixture count'):
+                evaluate(CORPUS)
+
     def test_missing_generated_findings_fails_regression(self):
         real_run = regression._run
         def without_keys(request):
