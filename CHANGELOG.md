@@ -2,6 +2,12 @@
 
 All notable changes to Periperi are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses semantic versioning.
 
+## [0.4.2]
+
+- Validate private keys individually and scan the engine by the same rules as other source.
+- Surface incomplete scan coverage in the sidebar, report and CBOM. Container tools use offline settings.
+- Make regression and corpus verification executable release checks. Test the packaged engine and installed extension.
+
 ## [0.4.0] — 2026-10-14
 
 ### Fixed
@@ -20,16 +26,12 @@ All notable changes to Periperi are recorded here. The format follows [Keep a Ch
 
 ### Added
 
-- `docs/FALSE_POSITIVE_AUDIT.md` — documented false-positive sources and resolutions.
-- `docs/DETECTION_EVIDENCE_MODEL.md` — evidence and validation model specification.
-- `docs/RISK_MODEL.md` — classical risk, Mosca quantum model, and severity mapping.
 - `engine/backend/app/evidence.py` — new evidence and validation model.
 - `engine/backend/app/risk.py` — `inventory_quantum` helper, `summary()` extended.
 - `engine/backend/app/detector.py` — evidence model integration, private-key validation, context-aware severity.
 - `engine/backend/app/openssl_inspector.py` — `_finding()` now passes `evidence_type`, `usage_context`, `validation_state`.
 - `engine/backend/app/scanner.py` — manifest findings with evidence/model fields.
 - `engine/backend/app/container_tools.py` — Syft/Trivy findings with evidence/model fields.
-- `src/extension.ts` — `Finding` interface expanded; `buildCbomReport` adds occurrence/unique-issue counts and distributions.
 
 ### Known limitations
 
@@ -41,6 +43,16 @@ All notable changes to Periperi are recorded here. The format follows [Keep a Ch
 - `quantum_risk` for candidate/unresolved mentions returns `not_applicable` with an explicit reason.
 
 ## [Unreleased]
+
+### Added
+
+- Native Periperi Activity Bar container and sidebar tree for workspace context, scan state, scan actions and grouped findings.
+- Periperi Output channel for scan diagnostics, engine errors and export activity; full reports remain available on demand.
+
+### Changed
+
+- Updated extension-facing labels and the report title to Periperi while retaining the existing `ecdat.*` command and setting identifiers.
+- Finding selection opens its source line when a reliable source location is available; results are invalidated when their source or workspace changes.
 
 ### Fixed
 

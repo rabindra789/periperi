@@ -25,6 +25,13 @@ CRYPTO_PACKAGES = {
 }
 
 
+def _offline_env() -> dict[str, str]:
+    return {**os.environ, "SYFT_CHECK_FOR_APP_UPDATE": "false",
+            "SYFT_GOLANG_SEARCH_REMOTE_LICENSES": "false",
+            "SYFT_JAVA_USE_NETWORK": "false", "SYFT_JAVASCRIPT_SEARCH_REMOTE_LICENSES": "false",
+            "TRIVY_DISABLE_TELEMETRY": "true", "TRIVY_SKIP_VERSION_CHECK": "true"}
+
+
 def _executable(name: str) -> str | None:
     located = shutil.which(name)
     if located:
@@ -43,7 +50,10 @@ def _version(executable: str | None) -> str | None:
     try:
         completed = subprocess.run(
             [executable, "version"], capture_output=True, text=True, timeout=10, check=False,
+            env=_offline_env(),
         )
+        if completed.returncode != 0:
+            return None
         text = (completed.stdout or completed.stderr).strip().splitlines()
         return text[0][:120] if text else "available"
     except (OSError, subprocess.TimeoutExpired):
@@ -162,6 +172,8 @@ def scan_container_with_tools(archive: Path, options: Any) -> tuple[list[dict[st
     """Run installed Syft and Trivy CLIs and return normalized ECDAT findings."""
     findings: list[dict[str, Any]] = []
     status: dict[str, Any] = container_tool_details()
+    for detail in status.values():
+        detail["scan"] = "unavailable"
 
     syft = _executable("syft")
     if syft:
@@ -169,6 +181,7 @@ def scan_container_with_tools(archive: Path, options: Any) -> tuple[list[dict[st
             completed = subprocess.run(
                 [syft, f"docker-archive:{archive}", "-o", "json", "-q"],
                 capture_output=True, text=True, timeout=180, check=False,
+                env=_offline_env(),
             )
             if completed.returncode == 0:
                 findings.extend(findings_from_syft(json.loads(completed.stdout), options))
@@ -182,8 +195,11 @@ def scan_container_with_tools(archive: Path, options: Any) -> tuple[list[dict[st
     if trivy:
         try:
             completed = subprocess.run(
-                [trivy, "image", "--input", str(archive), "--format", "json", "--quiet", "--scanners", "vuln"],
+                [trivy, "image", "--input", str(archive), "--format", "json", "--quiet", "--scanners", "vuln",
+                 "--offline-scan", "--skip-db-update", "--skip-java-db-update", "--skip-check-update",
+                 "--disable-telemetry", "--skip-version-check"],
                 capture_output=True, text=True, timeout=300, check=False,
+                env=_offline_env(),
             )
             if completed.returncode == 0:
                 findings.extend(findings_from_trivy(json.loads(completed.stdout), options))

@@ -188,6 +188,9 @@ def main(argv: list[str] | None = None) -> int:
                 "input_type": result.get("input_type", mode),
                 "files_scanned": result.get("files_scanned", 0),
                 "files_skipped": result.get("files_skipped", 0),
+                "scan_complete": result.get("scan_complete", False),
+                "warnings": result.get("warnings", []),
+                "scope": result.get("scope", {}),
                 "analysis": _analysis(),
                 "summary": summarize(findings),
             }, sys.stdout)
@@ -212,9 +215,13 @@ def main(argv: list[str] | None = None) -> int:
         relative_path = str(request.get("path") or "untitled.txt")
         text = str(request.get("text") or "")
         findings = _text_findings(relative_path, text, sensitivity, migration_complexity, threat_timeline)
+        engines = _engines()
+        warnings = [] if engines.get("openssl", {}).get("available") else ["OpenSSL backend unavailable; structured key validation was not performed."]
         json.dump({
             "findings": findings,
-            "engines": _engines(),
+            "engines": engines,
+            "scan_complete": not warnings,
+            "warnings": warnings,
             "input_type": "source-file",
             "analysis": _analysis(),
             "summary": summarize(findings),

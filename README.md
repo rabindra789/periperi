@@ -1,15 +1,15 @@
 # Periperi
 
-Periperi is a local-only cryptographic discovery and post-quantum risk assessment toolkit for VS Code, built on the **ECDAT** rule engine. It finds cryptographic algorithms, libraries, key material, certificates and container packages in your workspace, explains the classical and quantum risk of each finding, and exports the result as a CBOM.
+Periperi is a local-only cryptographic discovery and post-quantum risk assessment extension for VS Code. It finds cryptographic algorithms, libraries, key material, certificates and container packages in your workspace, explains the classical and quantum risk of each finding, and exports the result as a CBOM.
 
-Everything runs on your machine. The extension spawns a local Python process, passes it source text over stdin, and renders the JSON response in the editor. There is no backend service, no telemetry and no network call — and no project code or scanned binary is ever executed.
+Everything runs on your machine. The extension spawns a local Python process, passes it source text over stdin, and presents results through native VS Code views, diagnostics and an on-demand report. There is no backend service, no telemetry and no network call — and no project code or scanned binary is ever executed.
 
 ```
 ┌─────────────────────────────┐        JSON on stdin        ┌──────────────────────────────┐
 │  VS Code extension          │  ─────────────────────────▶ │  python -m                    │
 │  out/extension.js           │        JSON on stdout       │  backend.app.vscode_bridge    │
-│  commands, diagnostics,     │  ◀───────────────────────── │  detector, openssl_inspector, │
-│  report panel, CBOM export  │                             │  container_tools, risk        │
+│  sidebar, diagnostics,      │  ◀───────────────────────── │  detector, openssl_inspector, │
+│  output, report, CBOM       │                             │  container_tools, risk        │
 └─────────────────────────────┘                             └──────────────────────────────┘
 ```
 
@@ -17,12 +17,13 @@ Everything runs on your machine. The extension spawns a local Python process, pa
 
 ```
 periperi/                         The VS Code extension (repository root)
-├── package.json                  Manifest: commands, menus, ecdat.* settings
+├── package.json                  Manifest: sidebar, commands, menus, ecdat.* settings
 ├── README.md                     User-facing documentation (also the marketplace page)
 ├── CHANGELOG.md                  Release notes
 ├── .vscodeignore                 What is excluded from the packaged .vsix
 ├── tsconfig.json                 TypeScript build config
-├── src/extension.ts              Extension source (activation, commands, report, CBOM)
+├── images/periperi.svg           Activity Bar and sidebar icon
+├── src/extension.ts              Extension source (sidebar, scan commands, report, CBOM)
 ├── out/extension.js              Compiled bundle loaded by VS Code
 └── engine/                       Bundled engine
     ├── backend/app/              Python engine
@@ -33,8 +34,10 @@ periperi/                         The VS Code extension (repository root)
     │   ├── container_tools.py    Syft and Trivy adapters
     │   ├── risk.py               Classical rules and Mosca X + Y > Z quantum scoring
     │   └── recommendations.py    Remediation text per finding
-    └── runtime/                  Per-platform Python runtime (generated, git-ignored)
+    └── runtime/                  Per-platform Python libraries (generated, git-ignored)
 ```
+
+Install CPython 3.10–3.14 separately and set `ecdat.pythonPath` if `python` is unavailable. Workspace scans use fixed directory exclusions and do not read `.gitignore`. The report and CBOM identify incomplete coverage. Container vulnerability scans require local Trivy databases.
 
 ## Quick start
 
@@ -45,14 +48,14 @@ npm install
 npm run check                # typecheck src/extension.ts
 npm run compile              # src/->out/extension.js
 npm run prepare-engine       # optional: bundle cryptography for each platform (requires uv)
-npm run package              # -> periperi-0.4.0.vsix
+npm run package              # -> periperi-0.4.2.vsix
 ```
 
-`npm run prepare-engine` needs [`uv`](https://docs.astral.sh/uv/) on `PATH` (or `ECDAT_UV_PATH`) and a network connection; it rebuilds `engine/runtime/` from the committed `engine/backend` sources. It is only required to ship the self-contained runtime — the engine also falls back to a system Python that has the `cryptography` package installed.
+`npm run prepare-engine` needs [`uv`](https://docs.astral.sh/uv/) on `PATH` (or `ECDAT_UV_PATH`) and a network connection; it rebuilds `engine/runtime/` from the committed `engine/backend` sources. It is only required to ship the platform libraries — the engine also falls back to a system Python that has the `cryptography` package installed.
 
-Install the result through **Extensions: Install from VSIX...** in VS Code, then run **Periperi: Scan Current File**. Downloads for released versions are on the [releases page](https://github.com/rabindra789/periperi/releases).
+Install the result through **Extensions: Install from VSIX...** in VS Code. Open the Periperi Activity Bar view to see scan status and actions, then run **Periperi: Scan Workspace** or **Periperi: Scan Current File**. Detailed reports open on demand; scan diagnostics and engine messages are available in the Periperi Output channel. Downloads for released versions are on the [releases page](https://github.com/rabindra789/periperi/releases).
 
-Full usage is available from the `Periperi:` commands in the command palette, and settings are under `periperi.*` (for example `periperi.maxWorkspaceFiles`).
+Full usage is available from the `Periperi:` commands in the Command Palette. Existing settings remain under the `ecdat.*` namespace for compatibility (for example `ecdat.maxWorkspaceFiles`).
 
 ## Using the engine directly
 
@@ -68,9 +71,9 @@ Request fields: `mode` (`text` | `workspace` | `artifact`), `path`, `text`, `max
 
 ## Releases
 
-- Versions follow the manifest in `package.json`; the packaged filename and the git tag share the number (`v0.4.0` → `periperi-0.4.0.vsix`).
-- `npm run package` builds the `.vsix` from the committed `out/extension.js`, and the release notes are the long-form entry in [`CHANGELOG.md`](CHANGELOG.md).
-- Run `npm run prepare-engine` before packaging to include the self-contained Python runtime in the `.vsix`.
+- Versions follow the manifest in `package.json`; the packaged filename and the git tag share the number (`v0.4.2` → `periperi-0.4.2.vsix`).
+- `npm run package` builds the `.vsix` after compiling the TypeScript entry point, and the release notes are the long-form entry in [`CHANGELOG.md`](CHANGELOG.md).
+- Run `npm run prepare-engine` before packaging to include the platform libraries for Python in the `.vsix`.
 
 ## Contributing
 

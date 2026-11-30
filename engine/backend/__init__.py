@@ -6,7 +6,7 @@ extension. The sources live at ``engine/backend`` inside the extension, and
 ``engine/runtime`` without modifying these files.
 """
 
-__version__ = "0.4.0"
+__version__ = "0.4.2"
 
 #: Schema identifier written into every bridge response and CBOM export.
 SCHEMA_VERSION = "ECDAT CBOM Prototype 1.2"

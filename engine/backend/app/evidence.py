@@ -169,10 +169,6 @@ def classify_file(relative_path: str) -> str:
         return ROLE_VENDOR
     if any(segment in GENERATED_SEGMENTS for segment in lowered_parts[:-1]):
         return ROLE_GENERATED
-    if lower_base.split(".")[0] in DETECTION_RULE_BASES and all(
-        segment in DETECTION_RULE_DIRS for segment in lowered_parts if segment not in (lower_base,)
-    ):
-        return ROLE_DETECTION_RULE
     if suffix in DOC_SUFFIXES or lower_base in DOC_NAMES or lower_base.split(".")[0] in DOC_NAMES:
         return ROLE_DOC
     if suffix in CERT_SUFFIXES or suffix in KEY_SUFFIXES or suffix in BINARY_SUFFIXES:
@@ -269,6 +265,8 @@ def classify_usage(line: str, start: int | None, suffix: str, file_role: str, fi
     if file_role == ROLE_DOC:
         return "documentation"
     
+    if file_role == ROLE_ARTIFACT:
+        return "unknown"
     key = f"{file_path}:{suffix}" if file_path else f"{file_role}:{suffix}"
     in_docstring = _DOCSTRING_STATE.get(key, False)
     spans, comment_start = _line_state(line, suffix)
@@ -313,13 +311,12 @@ def severity_for(base_risk: str, evidence_type: str, usage_context: str, file_ro
     we keep the base rating. Documentation, tests, vendor/runtime/generated,
     comments/strings and other weak contexts are downgraded to inventory.
     """
-    # Detection rule files: only downgrade textual mentions (strings/comments), not active code
-    if file_role == ROLE_DETECTION_RULE and usage_context in {"string", "comment", "documentation"}:
-        return "info", "Match is inside a detection rule definition; recorded as inventory, not a vulnerability."
     if evidence_type in {EV_STRUCTURED, EV_MANIFEST, EV_CONTAINER}:
         return base_risk, ""
     if evidence_type == EV_BINARY:
         return "low", "Binary symbol/string fingerprint only; runtime usage is unresolved and is recorded as inventory."
+    if usage_context in {"comment", "documentation"}:
+        return "info", "Textual mention in a comment or documentation; recorded as inventory."
     # Preserve true positives in active first-party source
     if file_role == ROLE_FIRST_PARTY and usage_context == "code" and base_risk in {"critical", "high"}:
         return base_risk, ""

@@ -302,7 +302,15 @@ def detect_file(
             confidence=0.9, metadata={"source": "key_file_suffix"},
         ))
 
-    private_key_validated = _private_key_is_validated(text)
+    # Validate each complete block independently; one real key must neither
+    # validate a neighbouring placeholder nor be hidden by it.
+    validated_lines = set()
+    for block in re.finditer(
+        r"-----BEGIN (?P<label>(?:RSA |EC |DSA |ENCRYPTED )?PRIVATE KEY)-----"
+        r"(?:(?!-----BEGIN ).)*?-----END (?P=label)-----", text, re.DOTALL,
+    ):
+        if _private_key_is_validated(block.group(0)):
+            validated_lines.add(text.count("\n", 0, block.start()) + 1)
     lines = text.splitlines()
     for number, line in enumerate(lines, start=1):
         algorithms_on_line: set[str] = set()
@@ -312,7 +320,7 @@ def detect_file(
                 header_match = PRIVATE_KEY_RE.search(line)
                 context = evidence_model.classify_usage(line, header_match.start() if header_match else 0, suffix, file_role, relative_path)
                 metadata = {"private_material": "redacted", "source": "pem_header"}
-                if private_key_validated:
+                if number in validated_lines:
                     evidence_type = evidence_model.EV_STRUCTURED
                     validation_state = evidence_model.ST_VALIDATED
                 else:
@@ -323,7 +331,7 @@ def detect_file(
                     category="Key", name="Private key detected", path=relative_path, line=number,
                     evidence=_safe_evidence(line, "private-key header", True), sensitivity=sensitivity,
                     migration_complexity=migration_complexity, threat_timeline=threat_timeline,
-                    confidence=1.0 if private_key_validated else 0.5, metadata=metadata,
+                    confidence=1.0 if number in validated_lines else 0.5, metadata=metadata,
                     evidence_type=evidence_type, usage_context=context, validation_state=validation_state,
                 ))
                 seen.add(key)

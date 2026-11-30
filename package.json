@@ -3,7 +3,7 @@
   "displayName": "Periperi",
   "icon": "images/logo.png",
   "description": "Periperi: local cryptographic discovery, risk diagnostics and CBOM export for VS Code.",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "publisher": "thesixbugs",
   "license": "UNLICENSED",
   "repository": {
@@ -13,8 +13,17 @@
   "engines": {
     "vscode": "^1.90.0"
   },
-  "categories": ["Linters", "Other"],
-  "keywords": ["cryptography", "security", "cbom", "post-quantum", "scanner"],
+  "categories": [
+    "Linters",
+    "Other"
+  ],
+  "keywords": [
+    "cryptography",
+    "security",
+    "cbom",
+    "post-quantum",
+    "scanner"
+  ],
   "activationEvents": [
     "onStartupFinished",
     "onCommand:ecdat.scanCurrentFile",
@@ -44,23 +53,66 @@
       ]
     },
     "commands": [
-      {"command": "ecdat.scanCurrentFile", "title": "Periperi: Scan Current File", "icon": "$(file-code)"},
-      {"command": "ecdat.scanWorkspace", "title": "Periperi: Scan Workspace", "icon": "$(run-all)"},
-      {"command": "ecdat.scanArtifact", "title": "Periperi: Scan Binary, Certificate, Key or Container"},
-      {"command": "ecdat.showReport", "title": "Periperi: Show Cryptographic Report", "icon": "$(open-preview)"},
-      {"command": "ecdat.exportCbom", "title": "Periperi: Export CBOM"},
-      {"command": "ecdat.clearDiagnostics", "title": "Periperi: Clear Findings"},
-      {"command": "periperi.openSidebar", "title": "Periperi: Open Sidebar"},
-      {"command": "periperi.openOutput", "title": "Periperi: Open Output"}
+      {
+        "command": "ecdat.scanCurrentFile",
+        "title": "Periperi: Scan Current File",
+        "icon": "$(file-code)"
+      },
+      {
+        "command": "ecdat.scanWorkspace",
+        "title": "Periperi: Scan Workspace",
+        "icon": "$(run-all)"
+      },
+      {
+        "command": "ecdat.scanArtifact",
+        "title": "Periperi: Scan Binary, Certificate, Key or Container"
+      },
+      {
+        "command": "ecdat.showReport",
+        "title": "Periperi: Show Cryptographic Report",
+        "icon": "$(open-preview)"
+      },
+      {
+        "command": "ecdat.exportCbom",
+        "title": "Periperi: Export CBOM"
+      },
+      {
+        "command": "ecdat.clearDiagnostics",
+        "title": "Periperi: Clear Findings"
+      },
+      {
+        "command": "periperi.openSidebar",
+        "title": "Periperi: Open Sidebar"
+      },
+      {
+        "command": "periperi.openOutput",
+        "title": "Periperi: Open Output"
+      }
     ],
     "menus": {
       "editor/context": [
-        {"command": "ecdat.scanCurrentFile", "group": "navigation@8", "when": "editorTextFocus"}
+        {
+          "command": "ecdat.scanCurrentFile",
+          "group": "navigation@8",
+          "when": "editorTextFocus"
+        }
       ],
       "view/title": [
-        {"command": "ecdat.scanWorkspace", "when": "view == periperi.sidebar", "group": "navigation"},
-        {"command": "ecdat.scanCurrentFile", "when": "view == periperi.sidebar", "group": "navigation"},
-        {"command": "ecdat.showReport", "when": "view == periperi.sidebar", "group": "navigation"}
+        {
+          "command": "ecdat.scanWorkspace",
+          "when": "view == periperi.sidebar",
+          "group": "navigation"
+        },
+        {
+          "command": "ecdat.scanCurrentFile",
+          "when": "view == periperi.sidebar",
+          "group": "navigation"
+        },
+        {
+          "command": "ecdat.showReport",
+          "when": "view == periperi.sidebar",
+          "group": "navigation"
+        }
       ]
     },
     "configuration": {
@@ -79,17 +131,28 @@
         "ecdat.engineRoot": {
           "type": "string",
           "default": "",
-          "description": "Optional Periperi engine root. Leave empty when the extension folder is inside the repository."
+          "description": "Optional engine root override. Leave empty to use the engine bundled with the extension."
         },
         "ecdat.dataSensitivity": {
           "type": "string",
-          "enum": ["ephemeral", "internal", "pii", "financial", "high_sensitivity"],
+          "enum": [
+            "ephemeral",
+            "internal",
+            "pii",
+            "financial",
+            "high_sensitivity"
+          ],
           "default": "pii",
           "description": "Data lifetime assumption used by the prototype quantum-risk model."
         },
         "ecdat.migrationComplexity": {
           "type": "string",
-          "enum": ["small_project", "standard_application", "legacy_application", "complex_system"],
+          "enum": [
+            "small_project",
+            "standard_application",
+            "legacy_application",
+            "complex_system"
+          ],
           "default": "standard_application",
           "description": "Migration-time assumption used by the prototype quantum-risk model."
         },
@@ -116,7 +179,10 @@
     "watch": "tsc -watch -p ./",
     "check": "tsc --noEmit -p ./",
     "prepare-engine": "node scripts/prepare-engine.mjs",
-    "package": "vsce package --out periperi-0.4.1.vsix"
+    "package": "node scripts/package.mjs",
+    "test": "python scripts/smoke.py",
+    "test:engine": "python engine/tests/run_regression.py && python engine/tests/evaluate_corpus.py && python -m unittest discover -s engine/tests -p test_release.py",
+    "verify:package": "python scripts/verify-package.py"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",

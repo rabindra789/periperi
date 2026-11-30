@@ -20,6 +20,7 @@ const files = [
   'backend/__init__.py',
   'backend/app/__init__.py',
   'backend/app/detector.py',
+  'backend/app/evidence.py',
   'backend/app/dependencies.py',
   'backend/app/risk.py',
   'backend/app/recommendations.py',
@@ -108,7 +109,7 @@ try {
       runUv(target, version, join(targetRoot, `py${version.replaceAll('.', '')}`))
     }
     await copyRuntimeTarget(target, temporaryRoot)
-    console.log(`Bundled Python runtime: ${target.id}`)
+    console.log(`Bundled Python libraries: ${target.id}`)
   }
 } finally {
   await rm(temporaryRoot, { recursive: true, force: true })

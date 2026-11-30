@@ -12,3 +12,13 @@ tsconfig.json
 **/*.pyc
 **/*.pyo
 test_projects/**
+
+.cache/**
+engine/tests/**
+test/**
+scripts/**
+docs/**
+RELEASE_*.md
+output.txt
+.agents/**
+.codex/**

@@ -32,7 +32,7 @@ type Finding = {
   recommendation_details?: Record<string, unknown>
 }
 
-type FileResult = { uri: vscode.Uri; findings: Finding[] }
+type FileResult = { uri: vscode.Uri; findings: Finding[]; coverage?: EngineResponse }
 type SidebarNode = {
   label: string
   description?: string
@@ -49,6 +49,9 @@ type EngineResponse = {
   input_type?: string
   files_scanned?: number
   files_skipped?: number
+  scan_complete?: boolean
+  warnings?: string[]
+  scope?: Record<string, unknown>
   analysis?: { engine_version?: string; schema?: string; python?: string }
 }
 type EngineProgress = {
@@ -64,7 +67,7 @@ class ScanCancelledError extends Error {
   }
 }
 
-const FALLBACK_SCHEMA = 'ECDAT CBOM Prototype 1.1'
+const FALLBACK_SCHEMA = 'ECDAT CBOM Prototype 1.2'
 
 const supportedExtensions = new Set([
   '.py', '.js', '.jsx', '.ts', '.tsx', '.java', '.c', '.cpp', '.h', '.hpp', '.go', '.rs',
@@ -85,6 +88,17 @@ let lastEngines: EngineResponse['engines'] = {}
 let lastAnalysis: EngineResponse['analysis'] = {}
 let lastInputType = 'source-file'
 let lastScanCompleted = false
+let lastCoverage: { complete: boolean; warnings: string[]; scope: Record<string, unknown> } = { complete: false, warnings: [], scope: {} }
+
+function recordCoverage(response: EngineResponse): void {
+  lastCoverage = {
+    complete: [...results.values()].every(result => result.coverage?.scan_complete === true),
+    warnings: [...new Set([...results.values()].flatMap(result => result.coverage?.warnings || (result.coverage?.scan_complete === true ? [] : ['Engine did not report complete coverage.'])))],
+    scope: response.scope || {},
+  }
+  if (!lastCoverage.complete) scanState = `Incomplete · ${response.findings.length} findings`
+  for (const warning of lastCoverage.warnings) outputChannel.appendLine(`Coverage warning: ${warning}`)
+}
 let scanState = 'Ready to scan'
 let scanGeneration = 0
 const activeFileScans = new Set<string>()
@@ -195,9 +209,10 @@ async function scanDocument(document: vscode.TextDocument, announce: boolean): P
     lastInputType = response.input_type || 'source-file'
     lastScanCompleted = true
     scanState = `Completed · ${findings.length} finding${findings.length === 1 ? '' : 's'}`
-    results.set(document.uri.toString(), { uri: document.uri, findings })
+    results.set(document.uri.toString(), { uri: document.uri, findings, coverage: response })
     for (const finding of findings) findingUris.set(finding, document.uri)
     diagnostics.set(document.uri, findings.map(toDiagnostic))
+    recordCoverage(response)
     updateStatus()
     refreshReport()
     if (announce) {
@@ -253,7 +268,7 @@ async function scanWorkspace(): Promise<void> {
       outputChannel.appendLine('Discarded workspace scan results because the workspace or source changed.')
       return
     }
-    results.set(folder.uri.toString(), { uri: folder.uri, findings: response.findings })
+    results.set(folder.uri.toString(), { uri: folder.uri, findings: response.findings, coverage: response })
     lastEngines = response.engines || {}
     lastAnalysis = response.analysis || lastAnalysis
     lastInputType = response.input_type || 'workspace'
@@ -271,6 +286,7 @@ async function scanWorkspace(): Promise<void> {
       findingUris.set(finding, vscode.Uri.file(candidate))
     }
     for (const [filePath, findings] of byFile) diagnostics.set(vscode.Uri.file(filePath), findings.map(toDiagnostic))
+    recordCoverage(response)
     updateStatus()
     refreshReport()
     outputChannel.appendLine(`Workspace scan completed: ${response.files_scanned || 0} files scanned, ${response.findings.length} findings.`)
@@ -295,8 +311,8 @@ async function scanWorkspace(): Promise<void> {
   }
 }
 
-async function scanArtifact(): Promise<void> {
-  const selected = await vscode.window.showOpenDialog({
+async function scanArtifact(uri?: vscode.Uri): Promise<void> {
+  const selected = uri instanceof vscode.Uri && uri.scheme === 'file' ? [uri] : await vscode.window.showOpenDialog({
     canSelectFiles: true,
     canSelectFolders: false,
     canSelectMany: false,
@@ -333,12 +349,13 @@ async function scanArtifact(): Promise<void> {
       outputChannel.appendLine('Discarded artifact scan results because the workspace changed.')
       return
     }
-    results.set(selected[0].toString(), { uri: selected[0], findings: response.findings })
+    results.set(selected[0].toString(), { uri: selected[0], findings: response.findings, coverage: response })
     lastEngines = response.engines || {}
     lastAnalysis = response.analysis || lastAnalysis
     lastInputType = response.input_type || 'artifact'
     lastScanCompleted = true
     scanState = `Completed · ${response.findings.length} finding${response.findings.length === 1 ? '' : 's'}`
+    recordCoverage(response)
     updateStatus()
     refreshReport()
     outputChannel.appendLine(`Artifact scan completed: ${response.findings.length} findings.`)
@@ -448,7 +465,7 @@ function runEngineRequest(
   ]
   const localDependencies = dependencyCandidates.find(candidate => fs.existsSync(path.join(candidate, 'cryptography')))
   if (localDependencies) searchPaths.push(localDependencies)
-  const bootstrap = `import sys; sys.path[:0]=${JSON.stringify(searchPaths)}; from backend.app.vscode_bridge import main; main()`
+  const bootstrap = `import sys; sys.path[:0]=${JSON.stringify(searchPaths)}; from backend.app.vscode_bridge import main; raise SystemExit(main())`
 
   return new Promise((resolve, reject) => {
     if (cancellationToken?.isCancellationRequested) {
@@ -479,6 +496,7 @@ function runEngineRequest(
       }
     }
     child.stdout.setEncoding('utf8').on('data', chunk => { output += chunk })
+    child.stdin.on('error', error => { reject(new Error(`Periperi could not send scan input: ${error.message}`)) })
     child.stderr.setEncoding('utf8').on('data', consumeErrors)
     child.on('error', error => {
       cancellation?.dispose()
@@ -499,10 +517,11 @@ function runEngineRequest(
       try {
         const response = JSON.parse(output) as EngineResponse & { error?: string }
         if (code !== 0 || response.error) reject(new Error(response.error || errors || 'Periperi engine returned an error.'))
-        else resolve({ ...response, findings: response.findings || [] })
+        else if (!Array.isArray(response.findings)) reject(new Error('Periperi engine returned no findings array.'))
+        else resolve(response)
       } catch {
         const dependencyHint = errors.includes("No module named 'cryptography'") || errors.includes('_cffi_backend')
-          ? 'Periperi could not load its bundled Python runtime. Reinstall the latest VSIX or set ecdat.pythonPath to a compatible CPython 3.10-3.14 executable.'
+          ? 'Periperi could not load its Python libraries. Install cryptography for your interpreter or set ecdat.pythonPath to compatible CPython 3.10-3.14.'
           : errors
         reject(new Error(dependencyHint || 'Periperi returned an unreadable result. Check the engine path.'))
       }
@@ -571,11 +590,13 @@ function buildSidebarNodes(): SidebarNode[] {
         label: scanState,
         icon: new vscode.ThemeIcon(
           scanState.startsWith('Scanning') ? 'loading~spin'
-            : scanState === 'Scan failed' ? 'error'
+            : scanState.startsWith('Incomplete') ? 'warning'
+              : scanState === 'Scan failed' ? 'error'
               : scanState === 'Scan cancelled' ? 'circle-slash'
                 : lastScanCompleted ? 'check' : 'circle-outline'
         ),
       },
+      ...lastCoverage.warnings.map(label => ({ label, icon: new vscode.ThemeIcon('warning') })),
       sidebarAction('Scan Workspace', 'ecdat.scanWorkspace', 'run'),
       sidebarAction('Scan Current File', 'ecdat.scanCurrentFile', 'file-code'),
       sidebarAction('Scan Artifact', 'ecdat.scanArtifact', 'package'),
@@ -725,7 +746,10 @@ function buildCbomReport(findings: Finding[]): Record<string, unknown> {
       schema: lastAnalysis?.schema || FALLBACK_SCHEMA,
     },
     engines: lastEngines,
-    files_with_findings: results.size,
+    scan_complete: lastScanCompleted && lastCoverage.complete,
+    warnings: lastCoverage.warnings,
+    scope: lastCoverage.scope,
+    files_with_findings: new Set(findings.map(f => f.file)).size,
     findings_count: findings.length,
     risk: highestLevel(riskDistribution),
     risk_distribution: riskDistribution,
@@ -752,7 +776,9 @@ function buildCbomReport(findings: Finding[]): Record<string, unknown> {
 function updateStatus(): void {
   const findings = allFindings()
   const urgent = findings.filter(item => item.risk === 'critical' || item.risk === 'high').length
-  statusItem.text = urgent
+  statusItem.text = !lastScanCompleted ? `$(circle-outline) Periperi · ${scanState}`
+    : !lastCoverage.complete ? `$(warning) Periperi incomplete · ${findings.length} findings`
+    : urgent
     ? `$(warning) Periperi ${findings.length} findings · ${urgent} urgent`
     : `$(shield) Periperi ${findings.length} findings`
   sidebarProvider.refresh()
@@ -768,6 +794,7 @@ function clearAll(): void {
   results.clear()
   diagnostics.clear()
   lastEngines = {}
+  lastCoverage = { complete: false, warnings: [], scope: {} }
   lastAnalysis = {}
   lastInputType = 'source-file'
   lastScanCompleted = false
@@ -860,6 +887,9 @@ function refreshReport(): void {
     generated_at: cbom.generated_at,
     workspace: cbom.workspace,
     input_type: cbom.input_type,
+    scan_complete: cbom.scan_complete,
+    warnings: cbom.warnings,
+    scope: cbom.scope,
     files_with_findings: cbom.files_with_findings,
     findings_count: cbom.findings_count,
     risk: cbom.risk,
@@ -882,7 +912,8 @@ function refreshReport(): void {
     .empty{padding:45px 0;text-align:center;opacity:.7}@media(max-width:800px){.metrics{grid-template-columns:repeat(2,1fr)}table{display:block;overflow:auto}}
   </style></head><body>
     <h1>Periperi Report</h1><p class="sub">${escapeHtml(lastInputType.replaceAll('-', ' '))}${lastAnalysis?.engine_version ? ` · engine ${escapeHtml(lastAnalysis.engine_version)}` : ''}${engineLabels ? ` · ${escapeHtml(engineLabels)}` : ''}</p>
-    <div class="metrics"><div class="metric"><b>${findings.length}</b><span>Total findings</span></div><div class="metric"><b>${count('critical')}</b><span>Critical</span></div><div class="metric"><b>${count('high')}</b><span>High</span></div><div class="metric"><b>${results.size}</b><span>Files with findings</span></div></div>
+    <p>${escapeHtml(scanState)}</p>${lastCoverage.warnings.map(warning => `<p class="medium">${escapeHtml(warning)}</p>`).join('')}
+    <div class="metrics"><div class="metric"><b>${findings.length}</b><span>Total findings</span></div><div class="metric"><b>${count('critical')}</b><span>Critical</span></div><div class="metric"><b>${count('high')}</b><span>High</span></div><div class="metric"><b>${new Set(findings.map(f => f.file)).size}</b><span>Files with findings</span></div></div>
     <section class="cbom-report"><h2>CBOM report</h2><p>Preview of the generated CBOM. Run <strong>Periperi: Export CBOM</strong> to save the complete report as JSON.</p><pre>${cbomPreview}</pre></section>
     ${findings.length ? `<table><thead><tr><th>Finding</th><th>Location</th><th>Risk</th><th>Quantum</th><th>Recommendation</th></tr></thead><tbody>${rows}</tbody></table>` : '<div class="empty">Run a Periperi file or workspace scan to populate this report.</div>'}
   </body></html>`

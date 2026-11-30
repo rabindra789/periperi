@@ -164,7 +164,10 @@ def _run(request: dict) -> dict:
         input=json.dumps(request),
         capture_output=True,
         text=True,
+        timeout=60,
     )
+    if proc.returncode != 0:
+        raise RuntimeError(f"engine failed ({proc.returncode}): {proc.stdout[:400]} {proc.stderr[:400]}")
     if not proc.stdout.strip():
         raise RuntimeError(f"engine produced no output (stderr: {proc.stderr.strip()[:400]})")
     return json.loads(proc.stdout)
@@ -180,7 +183,8 @@ def main() -> int:
         have_crypto = True
     except Exception as exc:  # pragma: no cover - depends on the prepared runtime
         have_crypto = False
-        print(f"[warn] cryptography unavailable ({exc}); generated key cases will be skipped")
+        print(f"[fail] cryptography required for release verification: {exc}")
+        return 1
 
     with tempfile.TemporaryDirectory(prefix="ecdat-regression-") as staging:
         project = Path(staging)
@@ -238,10 +242,12 @@ def main() -> int:
                 match = [f for f in findings if f["name"] == name and _risk_at_least(f["risk"], floor)]
                 expected_total += 1
                 expected_found += int(bool(match))
+                if not match:
+                    failures += 1
                 blocking = [f for f in findings if f["risk"] in BLOCKING_RISKS]
                 if relative == GENERATED_PUBLIC_KEY and blocking:
                     failures += 1
-                print(f"  [{'PASS' if match else 'SKIP'}] {relative} need {name}>={floor}")
+                print(f"  [{'PASS' if match else 'FAIL'}] {relative} need {name}>={floor}")
 
             public_findings = by_file.get(GENERATED_PUBLIC_KEY, [])
             public_blocking = [f for f in public_findings if f["risk"] in BLOCKING_RISKS]

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import shutil
+import os
 import tarfile
 import tempfile
 import zipfile
@@ -77,33 +78,15 @@ class ScanOptions:
     max_files: int = MAX_FILES
 
 
-PERIPERI_SELF_SCAN_MARKERS = {
-    "engine/backend/app/detector.py",
-    "engine/backend/app/scanner.py",
-    "engine/backend/app/evidence.py",
-    "package.json",
-}
-
-
-def _is_periperi_self_scan(root: Path) -> bool:
-    """Check if the scan root is the Periperi repository itself."""
-    for marker in PERIPERI_SELF_SCAN_MARKERS:
-        if not (root / marker).exists():
-            return False
-    try:
-        pkg = (root / "package.json").read_text(encoding="utf-8")
-        if '"name": "periperi"' not in pkg and '"name": "periperi",' not in pkg:
-            return False
-    except OSError:
-        return False
-    return True
-
-
-def _get_self_scan_exclusions(root: Path) -> set[str]:
-    """Return additional directory exclusions for Periperi self-scan."""
-    if _is_periperi_self_scan(root):
-        return {"engine", "backend"}
-    return set()
+def _project_paths(root: Path):
+    """Prune excluded directories before traversal; never follow symlinks."""
+    def failed(error):
+        raise ScanError(f"Cannot enumerate project: {error}")
+    for directory, dirs, files in os.walk(root, followlinks=False, onerror=failed):
+        dirs[:] = sorted(name for name in dirs if name not in SKIP_DIRS
+                         and not (Path(directory) / name).is_symlink())
+        for name in sorted(files):
+            yield Path(directory) / name
 
 
 def _is_supported(path: Path) -> bool:
@@ -118,12 +101,11 @@ def _is_supported(path: Path) -> bool:
 
 
 def _project_entry_count(root: Path) -> int:
-    effective_skip_dirs = SKIP_DIRS | _get_self_scan_exclusions(root)
     total = 0
-    for path in root.rglob("*"):
+    for path in _project_paths(root):
         relative = path.relative_to(root)
         if path.is_symlink() or (
-            path.is_file() and not any(part in effective_skip_dirs for part in relative.parts)
+            path.is_file() and not any(part in SKIP_DIRS for part in relative.parts)
         ):
             total += 1
             if total > MAX_FILES:
@@ -177,47 +159,47 @@ def scan_project(
     if not root.exists() or not root.is_dir():
         raise ScanError("The selected project directory does not exist.")
 
-    self_scan_exclusions = _get_self_scan_exclusions(root)
-    effective_skip_dirs = SKIP_DIRS | self_scan_exclusions
 
     callback = _select_progress(progress, progress_callback)
     if callback is None:
-        paths = root.rglob("*")
+        paths = _project_paths(root)
         total = 0
     else:
         total = _project_entry_count(root)
-        paths = root.rglob("*")
+        paths = _project_paths(root)
         _emit_progress(callback, "discovering", 0, total, "Discovering project files")
 
     files_scanned = 0
     files_skipped = 0
+    warnings: list[str] = []
     findings: list[dict[str, Any]] = []
     dependency_findings = 0
     file_limit = min(max(int(options.max_files), 1), MAX_FILES)
     for path in paths:
         relative = path.relative_to(root)
-        if files_scanned + files_skipped >= file_limit:
-            raise ScanError(f"Project exceeds the {file_limit:,}-file scan limit.")
         if path.is_symlink():
             files_skipped += 1
             _emit_progress(callback, "scanning", files_scanned + files_skipped, total, "Scanning project files")
             continue
-        if not path.is_file() or any(part in effective_skip_dirs for part in relative.parts):
+        if not path.is_file() or any(part in SKIP_DIRS for part in relative.parts):
             continue
         if not _is_supported(path):
             files_skipped += 1
             _emit_progress(callback, "scanning", files_scanned + files_skipped, total, "Scanning project files")
             continue
+        if files_scanned >= file_limit:
+            raise ScanError(f"Project exceeds the {file_limit:,}-file scan limit.")
         is_binary = path.suffix.lower() in BINARY_SUFFIXES
         size_limit = MAX_BINARY_SIZE if is_binary else MAX_FILE_SIZE
-        if path.stat().st_size > size_limit:
-            files_skipped += 1
-            _emit_progress(callback, "scanning", files_scanned + files_skipped, total, "Scanning project files")
-            continue
         try:
+            if path.stat().st_size > size_limit:
+                files_skipped += 1
+                warnings.append(f"Size limit: {relative.as_posix()}")
+                continue
             data = path.read_bytes()
         except OSError:
             files_skipped += 1
+            warnings.append(f"Unreadable file: {relative.as_posix()}")
             _emit_progress(callback, "scanning", files_scanned + files_skipped, total, "Scanning project files")
             continue
         relative = str(path.relative_to(root))
@@ -260,6 +242,11 @@ def scan_project(
         },
         "engines": {"openssl": openssl_details(), **container_tool_details()},
     }
+    if result["dependency_limit_reached"]:
+        warnings.append("Dependency inventory limit reached; inventory may be truncated.")
+    result["warnings"] = warnings
+    result["scan_complete"] = not warnings
+    result["scope"] = {"excluded_directories": sorted(SKIP_DIRS), "gitignore_respected": False}
     _emit_progress(callback, "complete", files_scanned + files_skipped, total, "Project scan complete")
     return result
 
@@ -411,6 +398,10 @@ def scan_upload(
                         metadata["container"] = container_name
                 result["findings"].extend(tool_findings)
                 result["engines"].update(tool_status)
+                for tool, detail in tool_status.items():
+                    if detail.get("scan") != "completed":
+                        result["warnings"].append(f"{tool}: {detail.get('scan', 'unavailable')}")
+                result["scan_complete"] = not result["warnings"]
                 for index, finding in enumerate(result["findings"], start=1):
                     finding["id"] = f"F-{index:04d}"
                 _emit_progress(callback, "complete", 1, 1, "Container analysis complete")
